@@ -32,7 +32,7 @@ app.get('/api/images/search', async (req, res) => {
       headers: {
         'Authorization': PEXELS_API_KEY,
       },
-      timeout: 10000,
+      timeout: 15000,
     });
 
     // Transform Pexels response to match Unsplash format for compatibility

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Download, Heart, Share2, ExternalLink, Lock } from 'lucide-react';
+import { Download, Heart, Share2, ExternalLink, Lock, Loader } from 'lucide-react';
 
-function ImageCard({ image, isLiked, onLike, onDownload, requiresAuth = false }) {
+function ImageCard({ image, isLiked, onLike, onDownload, isDownloading = false, requiresAuth = false }) {
   const [showDetails, setShowDetails] = useState(false);
 
   const handleShare = () => {
@@ -75,10 +75,19 @@ function ImageCard({ image, isLiked, onLike, onDownload, requiresAuth = false })
                     e.stopPropagation();
                     onDownload();
                   }}
-                  className='bg-primary-500 hover:bg-primary-600 text-white rounded-full p-3 transition-all duration-300 transform hover:scale-110 shadow-lg flex items-center justify-center'
-                  title='Download'
+                  disabled={isDownloading}
+                  className={`rounded-full p-3 transition-all duration-300 transform hover:scale-110 shadow-lg flex items-center justify-center ${
+                    isDownloading 
+                      ? 'bg-gray-500 cursor-not-allowed' 
+                      : 'bg-primary-500 hover:bg-primary-600 text-white'
+                  }`}
+                  title={isDownloading ? 'Downloading...' : 'Download'}
                 >
-                  <Download className='w-6 h-6' />
+                  {isDownloading ? (
+                    <Loader className='w-6 h-6 animate-spin' />
+                  ) : (
+                    <Download className='w-6 h-6' />
+                  )}
                 </button>
 
                 {/* Share Button */}

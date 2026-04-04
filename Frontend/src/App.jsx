@@ -17,6 +17,8 @@ function App() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
   const [likedImages, setLikedImages] = useState([]);
+  const [downloadingId, setDownloadingId] = useState(null);
+  const [notification, setNotification] = useState(null);
   
   // Auth states
   const [currentUser, setCurrentUser] = useState(null);
@@ -48,32 +50,48 @@ function App() {
     }
   }, []);
 
-  // Fetch images from Backend API (which calls Pexels)
-  const fetchImages = useCallback(async (query, pageNum = 1) => {
+  // Show notification
+  const showNotification = (message, type = 'info') => {
+    setNotification({ message, type });
+    setTimeout(() => setNotification(null), 3000);
+  };
+
+  // Fetch images from Backend API (with retry logic)
+  const fetchImages = useCallback(async (query, pageNum = 1, retries = 2) => {
     try {
       setLoading(true);
       setError(null);
       
       const searchQuery = query?.trim() || 'nature';
       
-      const response = await axios.get(BACKEND_API_URL, {
-        params: {
-          query: searchQuery,
-          page: pageNum,
-          per_page: 20,
-        },
-        timeout: 10000,
-        headers: {
-          'Accept': 'application/json',
-        },
-      });
+      try {
+        const response = await axios.get(BACKEND_API_URL, {
+          params: {
+            query: searchQuery,
+            page: pageNum,
+            per_page: 20,
+          },
+          timeout: 15000,
+          headers: {
+            'Accept': 'application/json',
+          },
+        });
 
-      if (!response.data.results || response.data.results.length === 0) {
-        setError('No images found. Try a different search term.');
-        setImages([]);
-      } else {
-        setImages(pageNum === 1 ? response.data.results : [...images, ...response.data.results]);
-        setTotalPages(response.data.total_pages || 0);
+        if (!response.data.results || response.data.results.length === 0) {
+          setError('No images found. Try a different search term.');
+          setImages([]);
+        } else {
+          setImages(pageNum === 1 ? response.data.results : [...images, ...response.data.results]);
+          setTotalPages(response.data.total_pages || 0);
+        }
+      } catch (err) {
+        // Retry on network errors
+        if (retries > 0 && (err.code === 'ECONNABORTED' || err.message.includes('Network'))) {
+          console.log('Retrying request...');
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          return fetchImages(query, pageNum, retries - 1);
+        }
+        throw err;
       }
     } catch (err) {
       console.error('API Error Details:', {
@@ -83,7 +101,8 @@ function App() {
       });
       
       if (err.response?.status === 401) {
-        setError('Invalid API key. Please check server configuration.');
+        setError('Invalid API key. Retrying...');
+        setTimeout(() => setError(null), 2000);
       } else if (err.response?.status === 429) {
         setError('Rate limit exceeded. Please wait a moment and try again.');
       } else if (err.code === 'ECONNABORTED') {
@@ -110,6 +129,7 @@ function App() {
     setSearchQuery(query);
     setPage(1);
     setImages([]);
+    window.scrollTo(0, 0); // Scroll to top when switching categories
     fetchImages(query, 1);
   };
 
@@ -146,15 +166,28 @@ function App() {
   };
 
   // Handle download - requires authentication
-  const handleDownload = async (imageUrl, imageName) => {
+  const handleDownload = async (imageUrl, imageName, imageId) => {
     // Check if user is logged in
     if (!currentUser) {
       setShowLoginModal(true);
       return;
     }
 
+    setDownloadingId(imageId);
+    showNotification('Downloading image...', 'info');
+
     try {
-      const response = await axios.get(imageUrl, { responseType: 'blob' });
+      const response = await axios.get(imageUrl, { 
+        responseType: 'blob',
+        timeout: 30000,
+        onDownloadProgress: (progressEvent) => {
+          const percentCompleted = Math.round(
+            (progressEvent.loaded * 100) / progressEvent.total
+          );
+          console.log(`Download Progress: ${percentCompleted}%`);
+        }
+      });
+      
       const url = window.URL.createObjectURL(new Blob([response.data]));
       const link = document.createElement('a');
       link.href = url;
@@ -163,9 +196,13 @@ function App() {
       link.click();
       link.parentNode.removeChild(link);
       window.URL.revokeObjectURL(url);
+      
+      showNotification('Image downloaded successfully!', 'success');
     } catch (err) {
       console.error('Download error:', err);
-      alert('Failed to download image');
+      showNotification('Failed to download image. Try again.', 'error');
+    } finally {
+      setDownloadingId(null);
     }
   };
 
@@ -192,6 +229,24 @@ function App() {
         </div>
       )}
 
+      {/* Notification Toast */}
+      {notification && (
+        <div className='fixed top-4 right-4 z-50'>
+          <div className={`px-6 py-3 rounded-lg shadow-lg flex items-center gap-3 ${
+            notification.type === 'success' ? 'bg-green-900/80 text-green-200' :
+            notification.type === 'error' ? 'bg-red-900/80 text-red-200' :
+            'bg-blue-900/80 text-blue-200'
+          }`}>
+            <div className={`w-2 h-2 rounded-full ${
+              notification.type === 'success' ? 'bg-green-400' :
+              notification.type === 'error' ? 'bg-red-400' :
+              'bg-blue-400'
+            }`}></div>
+            <p>{notification.message}</p>
+          </div>
+        </div>
+      )}
+
       {/* Main Content */}
       <div className='max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12'>
         {/* Image Grid */}
@@ -206,7 +261,8 @@ function App() {
                   image={image}
                   isLiked={likedImages.includes(image.id)}
                   onLike={() => toggleLike(image.id)}
-                  onDownload={() => handleDownload(image.links.download, image.id)}
+                  onDownload={() => handleDownload(image.links.download, image.id, image.id)}
+                  isDownloading={downloadingId === image.id}
                   requiresAuth={!currentUser}
                 />
               ))}
